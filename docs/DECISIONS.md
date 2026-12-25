@@ -25,3 +25,12 @@ two different splits can be exactly equally good. Then XGBoost may choose the ot
 
 **An exp of our own.** Every library's exp differs in the last digit. This one uses only + - * / and rounding, so that
 Python and C++ can agree to the last bit. It is within 2 units in the last place of the true value.
+
+**Only the smaller half of a split is counted.** The histogram of the other half is the parent minus the counted one.
+With whole numbers that is exact, so the shortcut cannot change a tree. With floats it leaves rounding errors.
+
+**The bins are stored twice**, row by row for counting and column by column for sending rows left and right. That is
+two bytes per value instead of one, and it more than halved the time spent moving rows.
+
+**Bins come from all rows**, not from a sample as in LightGBM or a sketch as in XGBoost. Sorting by digits (radix)
+makes that affordable.

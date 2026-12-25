@@ -1,12 +1,16 @@
-"""Plants one bug at a time in a copy of the engine. The tests must catch every one of them."""
+"""Plants one bug at a time in a copy of the project. The tests must catch every one of them.
 
-import os
+`break_it.py` plants all of them, `break_it.py cpp` or `break_it.py py` one kind.
+"""
+
 import shutil
 import subprocess
 import sys
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+from build import build
 
 ROOT = Path(__file__).parent.parent
 BUGS = [  # file, right, wrong
@@ -20,36 +24,62 @@ BUGS = [  # file, right, wrong
     ("reference.py", "mine <= split.bin", "mine < split.bin"),
     ("reference.py", "x < self.threshold[node]", "x <= self.threshold[node]"),
     ("reference.py", "p.learning_rate * leaf_value", "leaf_value"),
-    ("reference.py", "[1] - 30)", "[1] - 12)"),
+    ("reference.py", "[1]) - 30", "[1]) - 12"),
     ("reference.py", "(total_h - whole_h) * unit_h", "total_h * unit_h"),
     ("binning.py", 'side="right"', 'side="left"'),
     ("binning.py", 'wanted, side="left"', 'wanted, side="right"'),
     ("objectives.py", "p * (1.0 - p)", "p"),
     ("objectives.py", "range(1, 14)", "range(1, 9)"),
+    ("engine.cpp", "if (gain > best.gain)", "if (gain >= best.gain)"),
+    ("engine.cpp", "raw & top ? ~raw : raw | top", "raw | top"),
+    ("engine.cpp", "(missing == Sum{} ? 1 : 2)", "1"),
+    ("engine.cpp", "if (b && histogram[b] == Sum{})", "if (histogram[b] == Sum{})"),
+    ("engine.cpp", "!(v >= at->threshold)", "v < at->threshold"),
+    ("engine.cpp", "for (const Sum* extra : p.extra)", "for (const Sum* extra : std::vector<Sum*>{})"),
+    (
+        "engine.cpp",
+        "right_to += parts[i].end - parts[i].begin - parts[i].left;",
+        "right_to += parts[i].left;",
+    ),
+    (
+        "engine.cpp",
+        "Sum* parent = std::exchange(small->histogram, nullptr);",
+        "Sum* parent = small->histogram;",
+    ),
+    ("engine.cpp", "total * r + kTerms.of[i]", "std::fma(total, r, kTerms.of[i])"),
+    ("engine.cpp", "(k * sorted.size() + max_bins - 1) / max_bins - 1]", "k * sorted.size() / max_bins]"),
 ]
 
 
 def caught(bug: tuple[str, str, str]) -> bool:
     name, right, wrong = bug
-    with tempfile.TemporaryDirectory() as folder:
+    cpp = name.endswith(".cpp")
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
         for part in ("src", "tests"):
-            shutil.copytree(ROOT / part, Path(folder, part), ignore=shutil.ignore_patterns("__pycache__"))
-        file = Path(folder, "src", "kwae", name)
+            leave = shutil.ignore_patterns("__pycache__", *(["*.pyd", "*.so"] if cpp else []))
+            shutil.copytree(ROOT / part, Path(folder, part), ignore=leave)
+        for part in ("CMakeLists.txt", "pyproject.toml"):
+            shutil.copy(ROOT / part, folder)
+        file = Path(folder, "src", "cpp" if cpp else "kwae", name)
         text = file.read_text(encoding="utf8")
         assert text.count(right) == 1, f"{right!r} is in {name} {text.count(right)} times"
         file.write_text(text.replace(right, wrong), encoding="utf8")
+        if cpp:
+            build(Path(folder))
         command = [sys.executable, "-m", "pytest", "-x", "-q", "-p", "no:cacheprovider"]
-        command += ["--hypothesis-profile", "no-shrink", "tests"]
-        environment = {**os.environ, "PYTHONPATH": str(Path(folder, "src"))}
-        run = subprocess.run(command, cwd=folder, env=environment, capture_output=True, text=True)
-        assert run.returncode in (0, 1), run.stdout + run.stderr
-        return run.returncode == 1
+        command += ["--hypothesis-profile", "no-shrink", "tests/test_engine.py" if cpp else "tests"]
+        run = subprocess.run(command, cwd=folder, capture_output=True, text=True, timeout=600)
+        # 0: all passed. 1: a test failed. Anything else is a crash, which in C++ is also a way to be caught.
+        assert cpp or run.returncode in (0, 1), run.stdout + run.stderr
+        return run.returncode != 0
 
 
 if __name__ == "__main__":
-    with ThreadPoolExecutor(6) as pool:
-        results = list(pool.map(caught, BUGS))
-    for (name, right, wrong), found in zip(BUGS, results):
+    kind = "." + sys.argv[1] if len(sys.argv) > 1 else ""
+    bugs = [bug for bug in BUGS if bug[0].endswith(kind)]
+    with ThreadPoolExecutor(5) as pool:
+        results = list(pool.map(caught, bugs))
+    for (name, right, wrong), found in zip(bugs, results):
         print("caught" if found else "MISSED", f"{name}: {right}  ->  {wrong or 'nothing'}")
-    print(f"{sum(results)} of {len(BUGS)} planted bugs caught")
+    print(f"{sum(results)} of {len(bugs)} planted bugs caught")
     sys.exit(not all(results))

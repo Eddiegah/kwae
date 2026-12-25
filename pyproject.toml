@@ -1,6 +1,6 @@
 [build-system]
-requires = ["hatchling"]
-build-backend = "hatchling.build"
+requires = ["scikit-build-core>=0.10", "nanobind>=2.4"]
+build-backend = "scikit_build_core.build"
 
 [project]
 name = "kwae"
@@ -13,13 +13,15 @@ authors = [{ name = "Edmund Eric Gah" }]
 dependencies = ["numpy>=1.26"]
 
 [project.optional-dependencies]
-dev = ["pytest", "hypothesis", "ruff", "mypy", "xgboost", "scikit-learn", "pandas", "pytest-xdist"]
+dev = ["cmake", "nanobind", "pytest", "hypothesis", "ruff", "mypy", "xgboost", "scikit-learn", "pandas", "pytest-xdist"]
 
-[tool.hatch.build.targets.wheel]
-packages = ["src/kwae"]
+[tool.scikit-build]
+wheel.packages = ["src/kwae"]
+wheel.py-api = "cp312"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["src"]
 
 [tool.ruff]
 line-length = 110

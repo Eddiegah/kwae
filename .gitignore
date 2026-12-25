@@ -6,6 +6,9 @@ __pycache__/
 .ruff_cache/
 .mypy_cache/
 build/
+*.pyd
+*.so
 dist/
 data/
 scripts/_*
+benchmarks/_*

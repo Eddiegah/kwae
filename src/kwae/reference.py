@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
+from kwae import checks
 from kwae.binning import Binner, Bins, Floats
 from kwae.objectives import answer, gradients, starting_score
 from kwae.params import Params
@@ -33,7 +34,7 @@ def to_whole(values: Floats) -> tuple[Whole, float]:
     largest = float(np.max(np.abs(values))) if len(values) else 0.0
     if largest == 0.0:
         return np.zeros(len(values), dtype=np.int64), 1.0
-    unit = 2.0 ** (np.frexp(largest)[1] - 30)
+    unit = 2.0 ** max(int(np.frexp(largest)[1]) - 30, -1074)  # 2^-1074 is the smallest float there is
     return np.rint(values / unit).astype(np.int64), float(unit)
 
 
@@ -169,11 +170,8 @@ class ReferenceBooster:
         self.start = 0.0
 
     def fit(self, x: ArrayLike, y: ArrayLike) -> ReferenceBooster:
-        data, target = _table(x), np.asarray(y, dtype=np.float64)
-        if target.shape != (len(data),) or not len(data):
-            raise ValueError("x needs at least one row and y one number per row")
-        if not np.all(np.isfinite(target)):
-            raise ValueError("y contains missing or infinite values")
+        data = checks.table(x).astype(np.float64)
+        target = checks.targets(y, len(data))
         p = self.params
         self.n_features = data.shape[1]
         self.trees, self.start = [], starting_score(p.objective, target)
@@ -188,7 +186,7 @@ class ReferenceBooster:
         return self
 
     def predict_score(self, x: ArrayLike) -> Floats:
-        data = _table(x)
+        data = checks.table(x).astype(np.float64)
         if data.shape[1] != self.n_features:
             raise ValueError(f"trained on {self.n_features} features, got {data.shape[1]}")
         out = np.full(len(data), self.start)
@@ -199,12 +197,3 @@ class ReferenceBooster:
     def predict(self, x: ArrayLike) -> Floats:
         """The predicted value, or for logistic the probability of class 1."""
         return answer(self.params.objective, self.predict_score(x))
-
-
-def _table(x: ArrayLike) -> Floats:
-    data = np.asarray(x, dtype=np.float64)
-    if data.ndim != 2:
-        raise ValueError("x must be a table: rows by features")
-    if np.any(np.isinf(data)):
-        raise ValueError("x contains infinite values")
-    return data
