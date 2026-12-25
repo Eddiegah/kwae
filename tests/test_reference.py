@@ -127,9 +127,7 @@ def compare(tree, frame, node, name, x, rows):
     # The same gain, even when the split is another one. A better split on either side fails here.
     assert math.isclose(tree.gain[node], row.Gain, rel_tol=1e-4, abs_tol=1e-4)
     ours = goes_left(x[rows, tree.feature[node]], tree.threshold[node], tree.missing_left[node])
-    theirs = goes_left(
-        np.float32(x[rows, int(row.Feature[1:])]), np.float32(row.Split), row.Missing == row.Yes
-    )
+    theirs = goes_left(np.float32(x[rows, int(row.Feature[1:])]), np.float32(row.Split), row.Missing == row.Yes)
     yes, no = row.Yes, row.No
     if np.array_equal(ours, ~theirs):  # the same two groups, left and right swapped
         yes, no = no, yes
@@ -178,9 +176,7 @@ def test_the_exact_method_of_xgboost_prunes_afterwards():
 
 wild = st.integers(1, 40).flatmap(
     lambda n: st.tuples(
-        arrays(
-            np.float64, (n, 3), elements=st.one_of(st.floats(-1e9, 1e9), st.just(math.nan), small.map(float))
-        ),
+        arrays(np.float64, (n, 3), elements=st.one_of(st.floats(-1e9, 1e9), st.just(math.nan), small.map(float))),
         arrays(np.float64, n, elements=st.floats(-1e3, 1e3)),
     )
 )

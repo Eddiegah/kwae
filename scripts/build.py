@@ -17,9 +17,7 @@ def build(root: Path = ROOT) -> None:
     ]
     for step in steps:
         done = subprocess.run(step, capture_output=True, text=True)
-        lines = [
-            line for line in done.stdout.splitlines() if "MSB8029" not in line
-        ]  # "this is a temporary folder"
+        lines = [line for line in done.stdout.splitlines() if "MSB8029" not in line]  # "this is a temporary folder"
         warnings = [line for line in lines if "warning " in line or "error " in line]
         if warnings:
             print("\n".join(warnings))

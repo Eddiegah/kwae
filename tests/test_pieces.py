@@ -23,9 +23,7 @@ columns = arrays(
 
 
 def test_exp_is_right_to_the_last_digits():
-    x = np.concatenate(
-        [np.linspace(-700, 700, 20001), np.random.default_rng(0).normal(size=20000), [0.0, 1e-300]]
-    )
+    x = np.concatenate([np.linspace(-700, 700, 20001), np.random.default_rng(0).normal(size=20000), [0.0, 1e-300]])
     truth = np.array([math.exp(v) for v in x])
     assert np.max(np.abs(exp(x) - truth) / np.spacing(truth)) <= 2
 
@@ -65,9 +63,7 @@ def test_whole_numbers_add_up_the_same_in_any_order(values, random):
     random.shuffle(shuffled)
     assert whole.sum() == whole[shuffled].sum()
     # Each number moved by at most half a unit, and a unit is at most 2^-29 of the largest.
-    assert all(
-        abs(Fraction(float(v)) - int(w) * Fraction(unit)) <= Fraction(unit) / 2 for v, w in zip(values, whole)
-    )
+    assert all(abs(Fraction(float(v)) - int(w) * Fraction(unit)) <= Fraction(unit) / 2 for v, w in zip(values, whole))
     assert not np.any(values) or unit <= np.max(np.abs(values)) * 2.0**-29
 
 

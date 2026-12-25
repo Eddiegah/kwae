@@ -50,7 +50,5 @@ class Binner:
     def transform(self, x: Floats) -> Bins:
         out = np.empty(x.shape, dtype=np.uint8, order="F")
         for j, cuts in enumerate(self.cuts):
-            out[:, j] = np.where(
-                np.isnan(x[:, j]), self.missing_bin(j), np.searchsorted(cuts, x[:, j], side="right")
-            )
+            out[:, j] = np.where(np.isnan(x[:, j]), self.missing_bin(j), np.searchsorted(cuts, x[:, j], side="right"))
         return out

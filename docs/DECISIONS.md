@@ -34,3 +34,12 @@ two bytes per value instead of one, and it more than halved the time spent movin
 
 **Bins come from all rows**, not from a sample as in LightGBM or a sketch as in XGBoost. Sorting by digits (radix)
 makes that affordable.
+
+**One score is not a comparison.** In the first race, on made-up data, XGBoost scored 0.8363 and this engine 0.8336.
+The cause was chance: that table held a product of two features, which a tree can only find by a lucky first cut, so
+tiny changes to the bins move the score a lot. Over 24 models each, with slightly different numbers of bins, the
+average difference was -0.0003, give or take 0.001. Without the product it was 0.0000.
+
+**Flags that exclude each other share a column** when rows are counted, as in LightGBM, but only if they never overlap,
+not even once. Their most common bin is not stored: it is the whole node minus the other bins, which is exact with
+whole numbers. On covertype, 44 of 54 features are such flags, and counting became more than five times as fast.

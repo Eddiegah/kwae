@@ -11,9 +11,7 @@ from hypothesis.extra.numpy import arrays
 from kwae import Booster, Params, ReferenceBooster, _engine
 from kwae.objectives import sigmoid
 
-values = st.one_of(
-    st.floats(-1e9, 1e9), st.just(math.nan), st.integers(-3, 3).map(float), st.floats(-1e-300, 1e-300)
-)
+values = st.one_of(st.floats(-1e9, 1e9), st.just(math.nan), st.integers(-3, 3).map(float), st.floats(-1e-300, 1e-300))
 tables = st.tuples(st.integers(1, 60), st.integers(1, 9)).flatmap(
     lambda shape: st.tuples(
         arrays(np.float64, shape, elements=values),
@@ -87,6 +85,25 @@ def test_big_table_and_any_number_of_threads(objective):
 
 def fast_trees(p, threads, x, y):
     return Booster(p, threads).fit(x, y).trees
+
+
+def test_flags_that_share_a_column():
+    """One flag per row at most, as in "soil type 1", "soil type 2", and rare features with more to say."""
+    rng = np.random.default_rng(7)
+    rows = 30_000
+    kind, x = rng.integers(0, 40, rows), np.zeros((rows, 48))
+    x[np.arange(rows), kind] = 1
+    x[:, 40] = rng.normal(size=rows)
+    x[:, 41] = np.where(kind == 3, np.nan, 5)  # missing exactly when flag 3 is set
+    x[:, 42] = np.where(kind == 4, rng.integers(-9, 9, rows), 0)
+    x[:, 43] = np.where(kind < 30, 7, rng.normal(size=rows))
+    x[:, 44:] = np.where(rng.random((rows, 4)) < 0.01, rng.normal(size=(rows, 4)), 0)  # these overlap now and then
+    y = np.sin(kind) + x[:, 40] + x[:, 42] / 5 + np.nan_to_num(x[:, 41]) + rng.normal(size=rows)
+    p = Params(n_trees=3, max_depth=7)
+    slow = ReferenceBooster(p).fit(x, y)
+    assert len({f for tree in slow.trees for f in tree.feature if 0 <= f < 40}) > 10
+    for threads in (1, 5):
+        assert fast_trees(p, threads, x, y) == slow.trees
 
 
 def test_the_way_the_table_lies_in_memory_changes_nothing():

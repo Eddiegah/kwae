@@ -47,6 +47,13 @@ BUGS = [  # file, right, wrong
         "Sum* parent = small->histogram;",
     ),
     ("engine.cpp", "total * r + kTerms.of[i]", "std::fma(total, r, kTerms.of[i])"),
+    ("engine.cpp", "if (s.taken[w] & mine[w]) return false;", ""),
+    ("engine.cpp", "whole[b] = histogram[b - (b > common)];", "whole[b] = histogram[b - (b >= common + 2)];"),
+    (
+        "engine.cpp",
+        "by_bin(node.best, value_of(left), value_of(right))",
+        "by_bin(node.best, value_of(right), value_of(left))",
+    ),
     ("engine.cpp", "(k * sorted.size() + max_bins - 1) / max_bins - 1]", "k * sorted.size() / max_bins]"),
 ]
 
