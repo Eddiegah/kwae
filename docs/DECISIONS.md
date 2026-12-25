@@ -1,0 +1,27 @@
+# Decisions
+
+Each one with its reason, and where it differs from the paper or from XGBoost.
+
+**Whole numbers instead of floats in the histograms.** g and h are rounded to whole multiples of a power of two
+(about 30 bits) before they are added. Sums of floats depend on the order of adding; these do not. Any number of
+threads must then give exactly the same trees, which can be tested.
+
+**A last cut at infinity.** "Is there a value at all?" can be the best question to ask. The first version could only
+ask it when an ordinary cut happened to lie in the right place. A test that tries every possible split found this.
+
+**Gain without the factor 1/2.** Equation 7 of the paper has it and XGBoost does not. The setting has XGBoost's name,
+so it has XGBoost's meaning: `gamma` here is twice the gamma of the paper.
+
+**gamma stops a split at once.** XGBoost's `hist` method does the same. Its `exact` method grows the whole tree and
+prunes it afterwards, so it can keep a weak split that leads to a good one. A test shows this.
+
+**Cuts lie halfway between two values of the training table.** XGBoost's `hist` puts them on the higher value, its
+`exact` halfway between the values left in that branch. Training rows go the same way in all three. A new row that
+falls inside such a gap may not: in the breast cancer data, one test patient of 143 gets a probability that differs
+by 0.49 for this reason, while the two models score almost the same (AUC 0.997 and 0.995).
+
+**Ties go to the first split found.** Rows with the same yes/no target and the same past have the same g and h, so
+two different splits can be exactly equally good. Then XGBoost may choose the other one: 1 of 20 models in the tests.
+
+**An exp of our own.** Every library's exp differs in the last digit. This one uses only + - * / and rounding, so that
+Python and C++ can agree to the last bit. It is within 2 units in the last place of the true value.

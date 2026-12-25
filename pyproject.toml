@@ -1,0 +1,33 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "kwae"
+version = "0.1.0"
+description = "A gradient boosting engine built from the original paper."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "Edmund Eric Gah" }]
+dependencies = ["numpy>=1.26"]
+
+[project.optional-dependencies]
+dev = ["pytest", "hypothesis", "ruff", "mypy", "xgboost", "scikit-learn", "pandas", "pytest-xdist"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/kwae"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 110
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "NPY"]
+ignore = ["B905"]
+
+[tool.mypy]
+strict = true
+files = ["src"]
