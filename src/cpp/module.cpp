@@ -59,25 +59,42 @@ nb::tuple train(const Matrix<T>& x, const Column<double>& y, double start, bool 
 }
 
 template <class T>
-std::vector<T> copy(const Column<T>& a) {
+std::vector<T> copy(const nb::dict& arrays, const char* name) {
+    const auto a = nb::cast<Column<T>>(arrays[name]);
     return {a.data(), a.data() + a.shape(0)};
 }
 
-template <class T>
-nb::object predict(const Matrix<T>& x, double start, const Column<std::int64_t>& first, const Column<std::int32_t>& feature,
-                   const Column<double>& threshold, const Column<std::uint8_t>& missing_left,
-                   const Column<std::int32_t>& left, const Column<double>& value, int threads) {
+// What `train` gave. Whether the links make sense is checked in Python when a model is loaded.
+kwae::Forest forest(const nb::dict& arrays) {
     kwae::Forest f;
-    f.first = copy(first);
-    f.feature = copy(feature);
-    f.threshold = copy(threshold);
-    f.missing_left = copy(missing_left);
-    f.left = copy(left);
-    f.value = copy(value);
+    f.first = copy<std::int64_t>(arrays, "first");
+    f.feature = copy<std::int32_t>(arrays, "feature");
+    f.left = copy<std::int32_t>(arrays, "left");
+    f.missing_left = copy<std::uint8_t>(arrays, "missing_left");
+    f.threshold = copy<double>(arrays, "threshold");
+    f.value = copy<double>(arrays, "value");
+    f.cover = copy<double>(arrays, "cover");
+    return f;
+}
+
+template <class T>
+nb::object predict(const Matrix<T>& x, const nb::dict& arrays, double start, int threads) {
+    const kwae::Forest f = forest(arrays);
     std::vector<double> out(x.shape(0));
     {
         nb::gil_scoped_release release;
         kwae::predict(f, table(x), start, threads, out.data());
+    }
+    return give(std::move(out));
+}
+
+template <class T>
+nb::object explain(const Matrix<T>& x, const nb::dict& arrays, int threads) {
+    const kwae::Forest f = forest(arrays);
+    std::vector<double> out(x.shape(0) * x.shape(1));
+    {
+        nb::gil_scoped_release release;
+        kwae::explain(f, table(x), threads, out.data());
     }
     return give(std::move(out));
 }
@@ -96,8 +113,8 @@ NB_MODULE(_engine, m) {
           "max_depth"_a, "reg_lambda"_a, "gamma"_a, "min_child_weight"_a, "max_bins"_a, "threads"_a);
     m.def("train", &train<double>, "x"_a.noconvert(), "y"_a, "start"_a, "logistic"_a, "trees"_a, "learning_rate"_a,
           "max_depth"_a, "reg_lambda"_a, "gamma"_a, "min_child_weight"_a, "max_bins"_a, "threads"_a);
-    m.def("predict", &predict<float>, "x"_a.noconvert(), "start"_a, "first"_a, "feature"_a, "threshold"_a, "missing_left"_a,
-          "left"_a, "value"_a, "threads"_a);
-    m.def("predict", &predict<double>, "x"_a.noconvert(), "start"_a, "first"_a, "feature"_a, "threshold"_a, "missing_left"_a,
-          "left"_a, "value"_a, "threads"_a);
+    m.def("predict", &predict<float>, "x"_a.noconvert(), "forest"_a, "start"_a, "threads"_a);
+    m.def("predict", &predict<double>, "x"_a.noconvert(), "forest"_a, "start"_a, "threads"_a);
+    m.def("explain", &explain<float>, "x"_a.noconvert(), "forest"_a, "threads"_a);
+    m.def("explain", &explain<double>, "x"_a.noconvert(), "forest"_a, "threads"_a);
 }

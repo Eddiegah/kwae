@@ -3,17 +3,24 @@
 from __future__ import annotations
 
 import os
-from typing import Any
+from typing import Any, NamedTuple
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
-from kwae import _engine, checks
+from kwae import _engine, checks, storage
 from kwae.objectives import starting_score
 from kwae.params import Params
 from kwae.reference import Tree
 
 Floats = NDArray[np.float64]
+
+
+class Explanation(NamedTuple):
+    """`average` plus the sum of a row of `values` is the score of that row. For logistic, scores are log-odds."""
+
+    average: float
+    values: Floats  # rows by features
 
 
 class Booster:
@@ -50,29 +57,50 @@ class Booster:
         )
         return self
 
-    def predict_score(self, x: ArrayLike) -> Floats:
+    def _rows(self, x: ArrayLike) -> NDArray[Any]:
         if not self._forest:
             raise ValueError("call fit first")
         data = checks.table(x)
         if data.shape[1] != self.n_features:
             raise ValueError(f"trained on {self.n_features} features, got {data.shape[1]}")
-        f = self._forest
-        return _engine.predict(
-            data,
-            self.start,
-            f["first"],
-            f["feature"],
-            f["threshold"],
-            f["missing_left"],
-            f["left"],
-            f["value"],
-            self.n_threads,
-        )
+        return data
+
+    def predict_score(self, x: ArrayLike) -> Floats:
+        return _engine.predict(self._rows(x), self._forest, self.start, self.n_threads)
 
     def predict(self, x: ArrayLike) -> Floats:
         """The predicted value, or for logistic the probability of class 1."""
         score = self.predict_score(x)
         return score if self.params.objective == "squared_error" else _engine.sigmoid(score)
+
+    def explain(self, x: ArrayLike) -> Explanation:
+        """Why these predictions? For every row, how far each feature moved its score away from the average."""
+        data = self._rows(x)
+        values = _engine.explain(data, self._forest, self.n_threads).reshape(data.shape)
+        return Explanation(self._average(), values)
+
+    def _average(self) -> float:
+        """The mean score over the training rows, each counted by its h."""
+        f = self._forest
+        average = self.start
+        for a, b in zip(f["first"][:-1], f["first"][1:]):
+            leaf = f["feature"][a:b] < 0
+            average += float(np.sum(f["value"][a:b][leaf] * f["cover"][a:b][leaf]) / f["cover"][a])
+        return average
+
+    def save(self, path: str | os.PathLike[str]) -> None:
+        """Writes the model to one file. It holds numbers only, no code, so opening one from a stranger is safe."""
+        if not self._forest:
+            raise ValueError("call fit first")
+        storage.save(path, storage.Model(self.params, self.start, self.n_features, self._forest))
+
+    @classmethod
+    def load(cls, path: str | os.PathLike[str], n_threads: int | None = None) -> Booster:
+        """Opens a saved model, or raises ValueError if the file is damaged."""
+        model = storage.load(path)
+        out = cls(model.params, n_threads)
+        out.start, out.n_features, out._forest = model.start, model.n_features, model.forest
+        return out
 
     @property
     def trees(self) -> list[Tree]:

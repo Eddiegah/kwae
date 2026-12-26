@@ -13,7 +13,7 @@ authors = [{ name = "Edmund Eric Gah" }]
 dependencies = ["numpy>=1.26"]
 
 [project.optional-dependencies]
-bench = ["lightgbm", "xgboost", "scikit-learn", "pandas", "pyarrow", "psutil"]
+bench = ["matplotlib", "lightgbm", "xgboost", "scikit-learn", "pandas", "pyarrow", "psutil"]
 dev = ["cmake", "nanobind", "pytest", "hypothesis", "ruff", "mypy", "xgboost", "scikit-learn", "pandas", "pytest-xdist"]
 
 [tool.scikit-build]

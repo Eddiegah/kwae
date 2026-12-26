@@ -53,4 +53,8 @@ void sigmoid(const double* x, std::size_t n, double* out);
 template <class T>
 void predict(const Forest& forest, const Table<T>& x, double start, int threads, double* out);
 
+// How much each feature moved each row away from the average prediction: Shapley values, rows by features.
+template <class T>
+void explain(const Forest& forest, const Table<T>& x, int threads, double* out);
+
 }  // namespace kwae

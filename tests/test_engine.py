@@ -106,6 +106,15 @@ def test_flags_that_share_a_column():
         assert fast_trees(p, threads, x, y) == slow.trees
 
 
+@pytest.mark.parametrize("threads", [1, 4])
+def test_trees_that_end_in_single_rows(threads):
+    """Most nodes are too small to split here. Histograms of such nodes are given back early, but only once."""
+    rng = np.random.default_rng(10)
+    x, y = rng.normal(size=(600, 5)), rng.normal(size=600)
+    p = Params(n_trees=4, max_depth=14, min_child_weight=0)
+    assert fast_trees(p, threads, x, y) == ReferenceBooster(p).fit(x, y).trees
+
+
 def test_the_way_the_table_lies_in_memory_changes_nothing():
     x, y = big("squared_error", rows=5000)
     x = x.astype(np.float32)

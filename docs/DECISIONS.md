@@ -43,3 +43,14 @@ average difference was -0.0003, give or take 0.001. Without the product it was 0
 **Flags that exclude each other share a column** when rows are counted, as in LightGBM, but only if they never overlap,
 not even once. Their most common bin is not stored: it is the whole node minus the other bins, which is exact with
 whole numbers. On covertype, 44 of 54 features are such flags, and counting became more than five times as fast.
+
+**Explanations are Shapley values, weighted by cover**, as in XGBoost. An unknown feature sends a row both ways, in
+proportion to the sum of h on each side. On the same trees the two agree. On each engine's own trees they can differ a
+little when values are missing, even for a complete row: an explanation also looks into branches the row never entered,
+and there a cut may lie elsewhere in a gap between two values, or a missing value go the other way, without any training
+row that could tell which is right.
+
+**A model file holds numbers and no code.** Python's usual way to save an object, pickle, can run code when it is
+opened. The file is a NumPy archive with pickle turned off. Because the C++ engine follows links without checking them,
+every link is checked when the file is opened. Without one of these checks, a damaged file crashes the program: the test
+that plants bugs shows it.

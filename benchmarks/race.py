@@ -80,7 +80,9 @@ def main() -> None:
                     print(time.strftime("%H:%M:%S"), {k: v for k, v in run.items() if k != "parts"}, flush=True)
                     settings_used = {k: getattr(a, k) for k in ("trees", "depth", "bins", "rounds")}
                     record = {"environment": where, "settings": settings_used, "runs": runs}
-                    (HERE / "results" / a.out).write_text(json.dumps(record, indent=1) + "\n", encoding="utf8")
+                    (HERE / "results" / a.out).write_text(
+                        json.dumps(record, indent=1) + "\n", encoding="utf8", newline="\n"
+                    )
 
 
 if __name__ == "__main__":

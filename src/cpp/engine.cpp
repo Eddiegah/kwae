@@ -775,6 +775,141 @@ void predict(const Forest& forest, const Table<T>& x, double start, int threads,
     });
 }
 
+namespace {
+
+// "Consistent Individualized Feature Attribution for Tree Ensembles" (Lundberg, Erion and Lee, 2018), algorithm 2.
+//
+// The Shapley value of a feature is what it adds to the prediction, averaged over every order in which the features
+// could have become known. An unknown feature sends a row both ways, in proportion to the cover of the two children.
+// Trying all subsets of features takes for ever; this walks down the tree once and keeps, for the features met on the
+// way, how the subsets of each size are shared out.
+class Explainer {
+public:
+    Explainer(const Forest& f, std::size_t first, std::size_t depth)
+        : feature_(&f.feature[first]), left_(&f.left[first]), threshold_(&f.threshold[first]), value_(&f.value[first]),
+          cover_(&f.cover[first]), missing_left_(&f.missing_left[first]), paths_((depth + 2) * (depth + 3) / 2) {}
+
+    template <class T>
+    void add(const Table<T>& x, std::size_t row, double* out) {
+        auto goes_left = [&](std::int32_t node) {
+            const double v = x.at(row, static_cast<std::size_t>(feature_[node]));
+            return missing_left_[node] ? !(v >= threshold_[node]) : v < threshold_[node];
+        };
+        walk(goes_left, 0, paths_.data(), paths_.data(), 0, 1.0, 1.0, -1, out);
+    }
+
+private:
+    struct Met {
+        std::int32_t feature;
+        double unknown;  // the share of rows that comes this way if the feature is unknown
+        double known;    // 1 if this row goes this way, else 0
+        double weight;   // of all subsets with as many known features as the position in the path
+    };
+
+    static void extend(Met* path, int length, double unknown, double known, std::int32_t feature) {
+        path[length] = {feature, unknown, known, length == 0 ? 1.0 : 0.0};
+        for (int i = length - 1; i >= 0; --i) {
+            path[i + 1].weight += known * path[i].weight * (i + 1) / (length + 1);
+            path[i].weight = unknown * path[i].weight * (length - i) / (length + 1);
+        }
+    }
+
+    // Takes back the extend of the feature at `at`.
+    static void unwind(Met* path, int length, int at) {
+        const double known = path[at].known, unknown = path[at].unknown;
+        double next = path[length].weight;
+        for (int i = length - 1; i >= 0; --i) {
+            if (known != 0) {
+                const double old = path[i].weight;
+                path[i].weight = next * (length + 1) / ((i + 1) * known);
+                next = old - path[i].weight * unknown * (length - i) / (length + 1);
+            } else {
+                path[i].weight = path[i].weight * (length + 1) / (unknown * (length - i));
+            }
+        }
+        for (int i = at; i < length; ++i) {
+            path[i].feature = path[i + 1].feature;
+            path[i].unknown = path[i + 1].unknown;
+            path[i].known = path[i + 1].known;
+        }
+    }
+
+    // The sum of all weights after an unwind, without changing the path.
+    static double sum_without(const Met* path, int length, int at) {
+        const double known = path[at].known, unknown = path[at].unknown;
+        double next = path[length].weight, total = 0;
+        for (int i = length - 1; i >= 0; --i) {
+            if (known != 0) {
+                const double weight = next * (length + 1) / ((i + 1) * known);
+                total += weight;
+                next = path[i].weight - weight * unknown * (length - i) / (length + 1);
+            } else {
+                total += path[i].weight * (length + 1) / (unknown * (length - i));
+            }
+        }
+        return total;
+    }
+
+    template <class Side>
+    void walk(const Side& goes_left, std::int32_t node, const Met* parent, Met* path, int length, double unknown,
+              double known, std::int32_t feature, double* out) {
+        if (path != parent) std::copy(parent, parent + length, path);
+        extend(path, length, unknown, known, feature);
+        if (feature_[node] < 0) {
+            for (int i = 1; i <= length; ++i)
+                out[path[i].feature] += sum_without(path, length, i) * (path[i].known - path[i].unknown) * value_[node];
+            return;
+        }
+        const std::int32_t mine = left_[node] + (goes_left(node) ? 0 : 1), other = 2 * left_[node] + 1 - mine;
+        double before_unknown = 1, before_known = 1;
+        for (int i = 1; i <= length; ++i) {
+            if (path[i].feature != feature_[node]) continue;  // the same feature again counts only once
+            before_unknown = path[i].unknown;
+            before_known = path[i].known;
+            unwind(path, length--, i);
+            break;
+        }
+        Met* const below = path + length + 1;
+        walk(goes_left, mine, path, below, length + 1, before_unknown * cover_[mine] / cover_[node], before_known,
+             feature_[node], out);
+        walk(goes_left, other, path, below, length + 1, before_unknown * cover_[other] / cover_[node], 0.0,
+             feature_[node], out);
+    }
+
+    const std::int32_t *feature_, *left_;
+    const double *threshold_, *value_, *cover_;
+    const std::uint8_t* missing_left_;
+    std::vector<Met> paths_;
+};
+
+}  // namespace
+
+template <class T>
+void explain(const Forest& forest, const Table<T>& x, int threads, double* out) {
+    std::vector<std::size_t> depth(forest.feature.size()), deepest(forest.first.size() - 1);
+    for (std::size_t t = 0; t + 1 < forest.first.size(); ++t) {
+        const auto first = static_cast<std::size_t>(forest.first[t]);
+        for (std::size_t i = first; i < static_cast<std::size_t>(forest.first[t + 1]); ++i) {
+            deepest[t] = std::max(deepest[t], depth[i]);
+            if (forest.feature[i] < 0) continue;
+            const std::size_t left = first + static_cast<std::size_t>(forest.left[i]);
+            depth[left] = depth[left + 1] = depth[i] + 1;  // children come after their parent
+        }
+    }
+    constexpr std::size_t rows_at_once = 256;
+    Pool pool(threads);
+    std::fill(out, out + x.rows * x.cols, 0.0);
+    pool.run(blocks(x.rows, rows_at_once), [&](std::size_t b) {
+        const std::size_t begin = b * rows_at_once, end = std::min(x.rows, begin + rows_at_once);
+        for (std::size_t t = 0; t + 1 < forest.first.size(); ++t) {
+            Explainer tree(forest, static_cast<std::size_t>(forest.first[t]), deepest[t]);
+            for (std::size_t r = begin; r < end; ++r) tree.add(x, r, out + r * x.cols);
+        }
+    });
+}
+
+template void explain(const Forest&, const Table<float>&, int, double*);
+template void explain(const Forest&, const Table<double>&, int, double*);
 template Forest train(const Table<float>&, const double*, double, const Settings&, Seconds&);
 template Forest train(const Table<double>&, const double*, double, const Settings&, Seconds&);
 template void predict(const Forest&, const Table<float>&, double, int, double*);
